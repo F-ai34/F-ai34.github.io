@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Download File</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px;
+    font: 18px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: #eaf3f1; color: #17332f;
+  }
+  main { width: 100%; max-width: 420px; }
+  h1 { margin: 0 0 28px; font-size: 40px; line-height: 1.1; }
+  label { display: block; margin: 16px 0 8px; font-weight: 600; }
+  select, input, button {
+    display: block; width: 100%; min-height: 54px; padding: 13px 16px;
+    font: inherit; border-radius: 10px;
+  }
+  select, input { border: 2px solid #17332f; background: #fff; color: inherit; }
+  button { margin-top: 16px; border: 0; background: #0f6b5c; color: #fff; font-weight: 600; cursor: pointer; }
+  button:hover { background: #0b5145; }
+  button:disabled { background: #55706b; cursor: wait; }
+  :focus-visible { outline: 3px solid #e08a1e; outline-offset: 3px; }
+  #status { min-height: 27px; margin: 14px 0 0; }
+  #status.error { color: #a3211b; font-weight: 600; }
+  .terms { margin: 24px 0 0; font-size: 15px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Download File</h1>
+  <form id="form">
+    <label for="language">Language</label>
+    <select id="language">
+      <!-- value = encrypted file, data-name = file name after download -->
+      <option value="O_Meu_Mundo_Illustration_PT.enc" data-name="O_Meu_Mundo_Illustration_PT.gme">Português (PT)</option>
+    </select>
+    <label for="password">Password</label>
+    <input id="password" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
+    <button id="button">Download (15.1 MB)</button>
+  </form>
+  <p id="status" role="status"></p>
+  <p class="terms">For private use with the book O Meu Mundo only. Sharing, editing and commercial use are not permitted.</p>
+</main>
+<script>
+  const $ = id => document.getElementById(id);
+  function show(text, error) {
+    $("status").textContent = text;
+    $("status").className = error ? "error" : "";
+  }
+  // File layout: 16 bytes salt, 12 bytes IV, then AES-256-GCM data
+  async function decrypt(data, password) {
+    const clean = password.toUpperCase().replace(/[^A-Z0-9]/g, "");
+    const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(clean), "PBKDF2", false, ["deriveKey"]);
+    const key = await crypto.subtle.deriveKey(
+      { name: "PBKDF2", hash: "SHA-256", salt: data.slice(0, 16), iterations: 600000 },
+      base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+    return crypto.subtle.decrypt({ name: "AES-GCM", iv: data.slice(16, 28) }, key, data.slice(28));
+  }
+  $("form").addEventListener("submit", async event => {
+    event.preventDefault();
+    const option = $("language").selectedOptions[0];
+    $("button").disabled = true;
+    try {
+      show("Loading file…");
+      let data;
+      try {
+        const response = await fetch(option.value);
+        if (!response.ok) throw new Error();
+        data = await response.arrayBuffer();
+      } catch {
+        show("The file could not be loaded. Please try again later.", true);
+        return;
+      }
+      show("Checking password…");
+      let plain;
+      try {
+        plain = await decrypt(data, $("password").value);
+      } catch {
+        show("Wrong password. Please check it and try again.", true);
+        return;
+      }
+      const url = URL.createObjectURL(new Blob([plain], { type: "application/octet-stream" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = option.dataset.name;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      show("Download started.");
+    } finally {
+      $("button").disabled = false;
+    }
+  });
+</script>
+</body>
+</html>
